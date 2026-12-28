@@ -1,3 +1,3 @@
-module pokedexcli
+module github.com/bootdotdev/pokedexcli
 
-go 1.22.2
+go 1.27.1

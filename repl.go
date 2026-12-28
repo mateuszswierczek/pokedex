@@ -2,187 +2,93 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"strings"
+
+	"github.com/bootdotdev/pokedexcli/internal/pokeapi"
 )
 
-type cliCommand struct {
-	name        string
-	description string
-	callback    func(*config) error
-}
-
 type config struct {
-	commands map[string]cliCommand
-	pokedex  pokedexData
+	commands         map[string]cliCommand
+	pokeapiClient    pokeapi.Client
+	nextLocationsURL *string
+	prevLocationsURL *string
+	caughtPokemon    map[string]pokeapi.Pokemon
 }
 
-type pokedexData struct {
-	Count    int       `json:"count"`
-	Results  []results `json:"results"`
-	Next     string    `json:"next"`
-	Previous string    `json:"previous"`
-}
+func startRepl(cfg *config) {
+	reader := bufio.NewScanner(os.Stdin)
+	for {
+		fmt.Print("Pokedex > ")
+		reader.Scan()
 
-type results struct {
-	Name string `json:"name"`
-	Url  string `json:"url"`
-}
+		words := cleanInput(reader.Text())
+		if len(words) == 0 {
+			continue
+		}
 
-func (p *pokedexData) print_results() {
-	for _, result := range p.Results {
-		fmt.Println(result.Name)
+		commandName := words[0]
+		args := []string{}
+		if len(words) > 1 {
+			args = words[1:]
+		}
+
+		command, exists := cfg.commands[commandName]
+		if !exists {
+			fmt.Println("Unknown command")
+			continue
+		}
+		err := command.callback(cfg, args...)
+		if err != nil {
+			fmt.Println(err)
+		}
 	}
 }
 
 func cleanInput(text string) []string {
-	//FIXME
-	var r []string
-	// foo := strings.ToLower(text)
-	for _, t := range strings.Fields(text) {
-		r = append(r, strings.ToLower(string(t)))
-	}
-	return r
+	output := strings.ToLower(text)
+	words := strings.Fields(output)
+	return words
 }
 
-func startRepl(cfg *config) {
-	scanner := bufio.NewScanner(os.Stdin)
-	commands := getCommands()
-	fmt.Println("Welcome to the Pokedex!")
-	fmt.Println("Usage:")
-	fmt.Println("")
-	for command := range commands {
-		fmt.Println(commands[command].name, ": ", commands[command].description)
-	}
-
-	for {
-		fmt.Print("Pokedex > ")
-		scanner.Scan()
-		input := scanner.Text()
-		cleaned := cleanInput(input)
-		if len(cleaned) <= 0 {
-			continue
-		}
-		command_word := cleaned[0]
-		command, exists := cfg.commands[command_word]
-		if exists {
-			err := command.callback(cfg)
-			if err != nil {
-				fmt.Println(err)
-			}
-			continue
-		} else {
-			fmt.Println("Unknown command")
-			continue
-		}
-
-	}
+type cliCommand struct {
+	name        string
+	description string
+	callback    func(*config, ...string) error
 }
 
 func getCommands() map[string]cliCommand {
 	return map[string]cliCommand{
 		"help": {
 			name:        "help",
-			description: "Displays the help message",
+			description: "Displays a help message",
 			callback:    commandHelp,
+		},
+		"catch": {
+			name:        "catch <pokemon_name>",
+			description: "Attempt to catch a pokemon",
+			callback:    commandCatch,
+		},
+		"explore": {
+			name:        "explore <location_name>",
+			description: "Explore a location",
+			callback:    commandExplore,
+		},
+		"map": {
+			name:        "map",
+			description: "Get the next page of locations",
+			callback:    commandMapf,
+		},
+		"mapb": {
+			name:        "mapb",
+			description: "Get the previous page of locations",
+			callback:    commandMapb,
 		},
 		"exit": {
 			name:        "exit",
 			description: "Exit the Pokedex",
 			callback:    commandExit,
 		},
-		"map": {
-			name:        "map",
-			description: "Fetch 20 locations",
-			callback:    fetch_data,
-		},
-		"mapb": {
-			name:        "mapb",
-			description: "Fetch -20 locations",
-			callback:    fetch_data_back,
-		},
 	}
-}
-
-func fetch_data_back(cfg *config) error {
-	url := ""
-	if cfg.pokedex.Previous == "" {
-		fmt.Println("No data to get backwards")
-		return nil
-	} else {
-		url = cfg.pokedex.Previous
-	}
-
-	req, err := http.NewRequest("GET", url, nil)
-
-	if err != nil {
-		fmt.Println("Error fetching")
-		return nil
-	}
-	res, err := http.DefaultClient.Do(req)
-
-	if err != nil {
-		fmt.Println("Error fetching")
-		return nil
-	}
-
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-
-	if err != nil {
-		fmt.Print("Error reading request body")
-		return nil
-	}
-	v := pokedexData{}
-	err = json.Unmarshal(body, &v)
-	if err != nil {
-		fmt.Println("Couldn't unmarshal")
-		return nil
-	}
-	cfg.pokedex = v
-	v.print_results()
-	return nil
-}
-
-func fetch_data(cfg *config) error {
-	url := ""
-	if cfg.pokedex.Next == "" {
-		url = "https://pokeapi.co/api/v2/location-area/"
-	} else {
-		url = cfg.pokedex.Next
-	}
-
-	req, err := http.NewRequest("GET", url, nil)
-
-	if err != nil {
-		fmt.Println("Error fetching")
-		return nil
-	}
-	res, err := http.DefaultClient.Do(req)
-
-	if err != nil {
-		fmt.Println("Error fetching")
-		return nil
-	}
-
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-
-	if err != nil {
-		fmt.Print("Error reading request body")
-		return nil
-	}
-	v := pokedexData{}
-	err = json.Unmarshal(body, &v)
-	if err != nil {
-		fmt.Println("Couldn't unmarshal")
-		return nil
-	}
-	cfg.pokedex = v
-	v.print_results()
-	return nil
 }
