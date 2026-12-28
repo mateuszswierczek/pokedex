@@ -42,6 +42,7 @@ func (p *pokedexData) print_results() {
 func cleanInput(text string) []string {
 	//FIXME
 	var r []string
+	// foo := strings.ToLower(text)
 	for _, t := range strings.Fields(text) {
 		r = append(r, strings.ToLower(string(t)))
 	}
